@@ -3,6 +3,7 @@ package com.bhnsoftech.tempmailpro
 import android.content.Context
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import com.bhnsoftech.tempmailpro.data.MessageCache
 
 /**
  * Reads every saved inbox, refreshes its unread count and alerts the addresses that got mail since the last
@@ -28,6 +29,7 @@ class MailPollWorker(
                 if (!SessionRecovery.isDeadSession(fetched.failure ?: return@forEach)) retry = true
                 return@forEach
             }
+            MessageCache.save(context, account.address, messages)
             val since = account.notifiedAt
             val fresh = MailAlerts.fresh(messages, since)
             if (since > 0L) MailNotifications.show(context, account, fresh)

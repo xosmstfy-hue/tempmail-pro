@@ -111,8 +111,10 @@ class UpdatePromptContractTest {
         assertTrue(permissions.contains("android.permission.INTERNET"))
         assertTrue(permissions.contains("android.permission.ACCESS_NETWORK_STATE"))
         assertFalse(permissions.contains("android.permission.REQUEST_INSTALL_PACKAGES"))
-        assertFalse(permissions.contains("android.permission.FOREGROUND_SERVICE"))
-        assertFalse(permissions.any { it.contains("FOREGROUND_SERVICE") })
+        // A foreground service is expected now, but only the declared specialUse one.
+        val services = manifest().getElementsByTagName("service")
+        assertEquals(1, services.length)
+        assertEquals("specialUse", (services.item(0) as Element).getAttribute("android:foregroundServiceType"))
     }
 
     private fun all(element: Element): List<Element> {

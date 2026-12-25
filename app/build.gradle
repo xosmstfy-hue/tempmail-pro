@@ -1,6 +1,7 @@
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
+    id 'com.google.devtools.ksp'
     id 'org.jlleitschuh.gradle.ktlint'
 }
 
@@ -28,7 +29,7 @@ android {
         // The one place the release feed lives: change these two and every link follows.
         buildConfigField "String", "UPDATE_OWNER", "\"write2mustaf-cpu\""
         buildConfigField "String", "UPDATE_REPO", "\"tempmail-pro\""
-        buildConfigField "String", "MAIL_API_BASE", "\"https://work-1-vhmserxphhsemrey.prod-runtime.all-hands.dev/api/v1/mail\""
+        buildConfigField "String", "MAIL_API_BASE", "\"https://work-1-alyekkzcjnoarydy.prod-runtime.all-hands.dev/api/v1/mail\""
         buildConfigField "String", "SECURITY_CERT_SHA256", "\"9eef790382f96126fda57c45eaee203d648d074e9b868124b5c592549197f975\""
         buildConfigField "long", "PLAY_INTEGRITY_CLOUD_PROJECT", "${(System.getenv("PLAY_INTEGRITY_CLOUD_PROJECT") ?: project.findProperty("playIntegrityProject") ?: "0")}L"
     }
@@ -97,6 +98,9 @@ dependencies {
     implementation 'androidx.biometric:biometric:1.1.0'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.2'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    implementation 'androidx.room:room-runtime:2.7.2'
+    implementation 'androidx.room:room-ktx:2.7.2'
+    ksp 'androidx.room:room-compiler:2.7.2'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'

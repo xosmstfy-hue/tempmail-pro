@@ -1,5 +1,6 @@
 package com.bhnsoftech.tempmailpro
 
+import com.bhnsoftech.tempmailpro.provider.Providers
 import java.util.Random
 
 /**
@@ -44,7 +45,8 @@ internal object SessionRecovery {
         val accountId = Api.createAccount(address, password)
         val token = Api.login(address, password)
         if (token.isBlank()) throw ApiException(401, "empty token")
-        prefs.saveAccount(address, password, accountId, token, address.substringAfter('@'))
+        val domain = address.substringAfter('@')
+        prefs.saveAccount(address, password, accountId, token, domain, Providers.forDomain(domain)?.id.orEmpty())
         return address
     }
 

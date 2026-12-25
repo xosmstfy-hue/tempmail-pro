@@ -40,9 +40,10 @@ class RateLimitContractTest {
     @Test
     fun theInboxReschedulesAfterAThrottledAnswer() {
         val main = source("src/main/java/com/bhnsoftech/tempmailpro/MainActivity.kt")
-        assertTrue(main.contains("RateLimit.isThrottled(t)"))
+        val failures = source("src/main/java/com/bhnsoftech/tempmailpro/Failures.kt")
+        assertTrue(failures.contains("RateLimit.isThrottled(t)"))
         assertTrue(main.contains("scheduleAutoRefresh(RateLimit.delayMillis(t))"))
-        assertTrue(main.contains("R.string.error_rate_limited_seconds"))
+        assertTrue(failures.contains("R.string.error_provider_busy"))
     }
 
     @Test

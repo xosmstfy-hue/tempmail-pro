@@ -9,15 +9,13 @@ import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.TextView
 import androidx.core.widget.doAfterTextChanged
+import com.bhnsoftech.tempmailpro.provider.Providers
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.util.concurrent.Executors
 import kotlin.random.Random
 
@@ -187,10 +185,17 @@ class CustomAddressSheet : BottomSheetDialogFragment() {
             try {
                 RateGate.acquire()
                 val password = randomPassword()
-                val accountId = Api.createAccount(address, password)
+                val created = Api.createAccountInfo(address, password)
                 val token = Api.login(address, password)
                 if (token.isBlank()) throw ApiException(401, "empty token")
-                prefs.saveAccount(address, password, accountId, token, domain)
+                prefs.saveAccount(
+                    address,
+                    password,
+                    created.address,
+                    token,
+                    domain,
+                    created.provider.ifBlank { Providers.forDomain(domain)?.id.orEmpty() },
+                )
                 if (previousId != null && previousToken != null) {
                     runCatching { Api.deleteAccount(previousToken, previousId) }
                 }
@@ -264,13 +269,12 @@ class CustomAddressSheet : BottomSheetDialogFragment() {
         domainView.isEnabled = !busy
     }
 
-    private fun describe(t: Throwable): String =
-        when (t) {
-            is UnknownHostException, is SocketTimeoutException, is ConnectException ->
-                getString(R.string.error_network)
-            is ApiException -> getString(R.string.error_generic) + " (HTTP ${t.status})"
-            else -> t.message?.takeIf { it.isNotBlank() } ?: getString(R.string.error_generic)
-        }
+    private fun describe(t: Throwable): String {
+        val provider =
+            Providers.forDomain(prefs.address?.substringAfter('@', ""))?.displayName
+                ?: Providers.displayName(null)
+        return Failures.message(requireContext(), t, provider)
+    }
 
     private fun randomName(): String = SessionRecovery.randomName()
 

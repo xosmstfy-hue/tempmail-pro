@@ -3,6 +3,7 @@ package com.bhnsoftech.tempmailpro
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDateTime
@@ -15,6 +16,21 @@ class ApiException(
     /** Seconds the server asked us to wait, taken from `Retry-After` on a 429 or 503. */
     val retryAfterSeconds: Int? = null,
 ) : Exception("HTTP $status")
+
+data class CreatedAccount(
+    val address: String,
+    val provider: String,
+)
+
+data class ProviderStatus(
+    val id: String,
+    val name: String,
+    val status: String,
+    val active: Boolean,
+    val latencyMs: Long?,
+    val error: String?,
+    val domains: List<String>,
+)
 
 data class MailSummary(
     val id: String,
@@ -62,7 +78,7 @@ object Api {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.requestMethod = method
         connection.connectTimeout = 15_000
-        connection.readTimeout = 25_000
+        connection.readTimeout = 15_000
         connection.instanceFollowRedirects = false
         connection.setRequestProperty("Accept", "application/json")
         connection.setRequestProperty("User-Agent", USER_AGENT)
@@ -97,17 +113,21 @@ object Api {
     ): String {
         var attempt = 0
         while (true) {
-            val connection = open(method, pathOrUrl, token, body, contentType)
+            var connection: HttpURLConnection? = null
             try {
+                connection = open(method, pathOrUrl, token, body, contentType)
                 return read(connection)
             } catch (e: ApiException) {
-                val retryable = e.status == 429 || e.status >= 500
-                if (!retryable || attempt >= 2) throw e
+                if (!RetryPolicy.retryable(e) || attempt >= RetryPolicy.DELAYS_MS.size) throw e
+                Thread.sleep(RetryPolicy.delayMillis(attempt, e.retryAfterSeconds))
                 attempt++
-                // A short inline pause only; anything longer belongs to the caller's own schedule.
-                Thread.sleep(minOf(e.retryAfterSeconds?.times(1000L) ?: (700L * attempt), 3_000L))
+            } catch (e: IOException) {
+                // A dropped connection or a timeout is transient: retry, then let the caller classify it.
+                if (attempt >= RetryPolicy.DELAYS_MS.size) throw e
+                Thread.sleep(RetryPolicy.delayMillis(attempt, null))
+                attempt++
             } finally {
-                connection.disconnect()
+                connection?.disconnect()
             }
         }
     }
@@ -121,6 +141,57 @@ object Api {
     }
 
     fun domains(): List<String> = parseDomains(request("GET", "/domains?page=1", null, null, "application/json"))
+
+    fun providers(): List<ProviderStatus> = parseProviders(request("GET", "/providers", null, null, "application/json"))
+
+    internal fun parseProviders(text: String): List<ProviderStatus> {
+        val root = JSONObject(text)
+        val result = ArrayList<ProviderStatus>()
+        val multi = root.optJSONArray("multiProviders")
+        if (multi != null && multi.length() > 0) {
+            for (i in 0 until multi.length()) {
+                val item = multi.optJSONObject(i) ?: continue
+                val id = item.optString("id")
+                if (id.isBlank()) continue
+                result.add(
+                    ProviderStatus(
+                        id = id,
+                        name = item.optString("name").ifBlank { id },
+                        status = item.optString("status").ifBlank { "unchecked" },
+                        active = item.optBoolean("active", false),
+                        latencyMs = if (item.has("latencyMs") && !item.isNull("latencyMs")) item.optLong("latencyMs") else null,
+                        error = item.optString("error").takeIf { it.isNotBlank() },
+                        domains = strings(item.optJSONArray("domains")),
+                    ),
+                )
+            }
+            return result
+        }
+        val simple = root.optJSONArray("providers") ?: return result
+        for (i in 0 until simple.length()) {
+            val item = simple.optJSONObject(i) ?: continue
+            val id = item.optString("id")
+            if (id.isBlank()) continue
+            val active = item.optBoolean("active", false)
+            result.add(
+                ProviderStatus(
+                    id = id,
+                    name = item.optString("name").ifBlank { id },
+                    status = if (active) "healthy" else "unhealthy",
+                    active = active,
+                    latencyMs = null,
+                    error = null,
+                    domains = strings(item.optJSONArray("domains")),
+                ),
+            )
+        }
+        return result
+    }
+
+    private fun strings(array: JSONArray?): List<String> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index -> array.optString(index).takeIf { it.isNotBlank() } }
+    }
 
     internal fun parseDomains(text: String): List<String> {
         val items = members(text)
@@ -138,10 +209,22 @@ object Api {
     fun createAccount(
         address: String,
         password: String,
-    ): String {
+    ): String = createAccountInfo(address, password).address
+
+    /**
+     * Creates the mailbox and returns the provider the server bound it to, so the address keeps that
+     * provider for every later request instead of being replayed against a different one.
+     */
+    fun createAccountInfo(
+        address: String,
+        password: String,
+    ): CreatedAccount {
         val payload = JSONObject().put("address", address).put("password", password).toString()
         val json = JSONObject(request("POST", "/accounts", null, payload, "application/json"))
-        return json.optString("id")
+        return CreatedAccount(
+            address = json.optString("id").ifBlank { json.optString("address") },
+            provider = json.optString("provider"),
+        )
     }
 
     fun login(
