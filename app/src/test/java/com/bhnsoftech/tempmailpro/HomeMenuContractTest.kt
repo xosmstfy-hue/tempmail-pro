@@ -127,6 +127,7 @@ class HomeMenuContractTest {
                 "action_categories",
                 "action_auto_delete",
                 "action_app_lock",
+                "action_provider_status",
                 "action_backup",
                 "action_delete_account",
                 "action_welcome",
@@ -140,7 +141,7 @@ class HomeMenuContractTest {
         // [backup, delete] [how it works, about].
         val groups = Regex("group = (\\d)").findAll(source).map { it.groupValues[1] }.toList()
         assertEquals(
-            listOf("0", "0", "0", "1", "1", "1", "2", "2", "2", "2", "2", "3", "3", "4", "4"),
+            listOf("0", "0", "0", "1", "1", "1", "2", "2", "2", "2", "2", "3", "3", "3", "4", "4"),
             groups,
         )
         assertEquals(4, groups.zipWithNext().count { (a, b) -> a != b })

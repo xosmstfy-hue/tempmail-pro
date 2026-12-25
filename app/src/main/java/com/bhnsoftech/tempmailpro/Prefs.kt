@@ -39,6 +39,13 @@ class Prefs(
             putSecret(KEY_DOMAIN, value)
         }
 
+    /** The provider that owns the active address. */
+    var provider: String
+        get() = secret(KEY_PROVIDER) ?: ""
+        set(value) {
+            putSecret(KEY_PROVIDER, value)
+        }
+
     var domainCacheJson: String?
         get() = sp.getString(KEY_DOMAIN_CACHE, null)
         set(value) {
@@ -178,13 +185,17 @@ class Prefs(
         accountId: String,
         token: String,
         domain: String,
+        provider: String = "",
     ) {
+        val known = SavedAccounts.find(accounts, address)
+        // Keep the provider already bound to this address if the caller did not pass one.
+        val boundProvider = provider.ifBlank { known?.provider.orEmpty() }
         this.address = address
         this.password = password
         this.accountId = accountId
         this.token = token
         this.domain = domain
-        val known = SavedAccounts.find(accounts, address)
+        this.provider = boundProvider
         accounts =
             SavedAccounts.upsert(
                 accounts,
@@ -196,6 +207,7 @@ class Prefs(
                     domain = domain,
                     unread = known?.unread ?: 0,
                     addedAt = known?.addedAt ?: System.currentTimeMillis(),
+                    provider = boundProvider,
                 ),
             )
     }
@@ -212,6 +224,7 @@ class Prefs(
             remove(KEY_ACCOUNT_ID)
             remove(KEY_TOKEN)
             remove(KEY_DOMAIN)
+            remove(KEY_PROVIDER)
         }
         if (address != null) forgetAccount(address)
     }
@@ -250,6 +263,7 @@ class Prefs(
         const val KEY_ACCOUNT_ID = "account_id"
         const val KEY_TOKEN = "token"
         const val KEY_DOMAIN = "domain"
+        const val KEY_PROVIDER = "provider"
         const val KEY_ACCOUNTS = "accounts"
         const val KEY_AUTO_REFRESH = "auto_refresh"
         const val KEY_AUTO_COPY = "auto_copy_code"

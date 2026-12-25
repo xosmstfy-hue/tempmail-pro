@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,12 +15,14 @@ import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -28,15 +31,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import com.bhnsoftech.tempmailpro.data.MessageCache
+import com.bhnsoftech.tempmailpro.provider.ProviderHealth
+import com.bhnsoftech.tempmailpro.provider.Providers
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import org.json.JSONObject
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.util.concurrent.Executors
 import kotlin.random.Random
 
@@ -359,6 +362,7 @@ class MainActivity : AppCompatActivity() {
                     toggle = true,
                     checked = prefs.appLock,
                 ),
+                row(R.id.action_provider_status, R.drawable.ic_menu_dns, R.string.provider_status, group = 3),
                 row(R.id.action_backup, R.drawable.ic_menu_backup, R.string.backup, group = 3),
                 row(R.id.action_delete_account, R.drawable.ic_menu_delete, R.string.delete_account, group = 3, error = true),
                 row(R.id.action_welcome, R.drawable.ic_mail, R.string.welcome_replay, group = 4),
@@ -377,6 +381,7 @@ class MainActivity : AppCompatActivity() {
                 R.id.action_app_lock -> toggleAppLock()
                 R.id.action_auto_delete -> chooseAutoDelete()
                 R.id.action_categories -> toggleCategories()
+                R.id.action_provider_status -> showProviderStatus()
                 R.id.action_backup -> chooseBackup()
                 R.id.action_delete_account -> confirmDeleteAccount()
                 R.id.action_welcome -> showWelcome()
@@ -732,6 +737,7 @@ class MainActivity : AppCompatActivity() {
     private fun enableNotifications() {
         prefs.notifyMail = true
         MailPoll.sync(this)
+        BatteryOptimization.request(this)
         Cleanup.sync(this)
         MailWidget.update(this)
         snackbar(getString(R.string.notifications_on))
@@ -783,6 +789,7 @@ class MainActivity : AppCompatActivity() {
                 var password = ""
                 var accountId = ""
                 var chosenDomain = ""
+                var providerId = ""
                 var failure: Throwable? = null
                 var success = false
                 for (domain in candidates.take(6)) {
@@ -790,7 +797,9 @@ class MainActivity : AppCompatActivity() {
                         address = randomLocalPart() + "@" + domain
                         password = randomPassword()
                         try {
-                            accountId = Api.createAccount(address, password)
+                            val created = Api.createAccountInfo(address, password)
+                            accountId = created.address
+                            providerId = created.provider.ifBlank { Providers.forDomain(domain)?.id.orEmpty() }
                             chosenDomain = domain
                             success = true
                             failure = null
@@ -806,7 +815,7 @@ class MainActivity : AppCompatActivity() {
                 if (!success) throw failure ?: IllegalStateException(getString(R.string.create_failed))
 
                 val token = Api.login(address, password)
-                prefs.saveAccount(address, password, accountId, token, chosenDomain)
+                prefs.saveAccount(address, password, accountId, token, chosenDomain, providerId)
                 ui {
                     showProgress(false)
                     addressView.text = address
@@ -835,6 +844,7 @@ class MainActivity : AppCompatActivity() {
         io.execute {
             try {
                 val list = fetchMessages()
+                MessageCache.save(this, prefs.address.orEmpty(), list)
                 ui {
                     loading = false
                     swipe.isRefreshing = false
@@ -856,11 +866,25 @@ class MainActivity : AppCompatActivity() {
                     }
                     return@execute
                 }
+                val hadRows = all.isNotEmpty()
+                val cached = if (hadRows) emptyList() else MessageCache.load(this, prefs.address.orEmpty())
                 ui {
                     loading = false
                     swipe.isRefreshing = false
                     showProgress(false)
-                    if (silent && all.isNotEmpty()) snackbar(describe(t)) else showError(describe(t))
+                    if (!hadRows && cached.isNotEmpty()) {
+                        // The provider is unreachable but the last known mail stays readable.
+                        all.clear()
+                        all.addAll(cached)
+                        bindCategoryFilters()
+                        applyFilter()
+                        updateSubtitle()
+                        snackbar(describe(t))
+                    } else if (silent && all.isNotEmpty()) {
+                        snackbar(describe(t))
+                    } else {
+                        showError(describe(t))
+                    }
                     if (RateLimit.isThrottled(t)) scheduleAutoRefresh(RateLimit.delayMillis(t))
                 }
             }
@@ -1141,14 +1165,96 @@ class MainActivity : AppCompatActivity() {
         Snackbar.make(findViewById(android.R.id.content), message, Snackbar.LENGTH_SHORT).show()
     }
 
-    private fun describe(t: Throwable): String =
-        when {
-            RateLimit.isThrottled(t) -> getString(R.string.error_rate_limited_seconds, RateLimit.seconds(t))
-            t is ApiException -> "${getString(R.string.error_generic)} (HTTP ${t.status})"
-            t is UnknownHostException || t is SocketTimeoutException || t is ConnectException ->
-                getString(R.string.error_network)
-            else -> t.message?.takeIf { it.isNotBlank() } ?: getString(R.string.error_generic)
-        }
+    /** Lists every provider with the three states the user cares about: working, slow, down. */
+    private fun showProviderStatus() {
+        val column =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(8), dp(20), dp(8))
+            }
+        val dialog =
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.provider_status_title)
+                .setView(ScrollView(this).apply { addView(column) })
+                .setPositiveButton(android.R.string.ok, null)
+                .create()
+        dialog.show()
+        val loading =
+            TextView(this).apply {
+                text = getString(R.string.provider_status_loading)
+                setPadding(0, dp(12), 0, dp(12))
+            }
+        column.addView(loading)
+        Thread {
+            val result = runCatching { Api.providers() }
+            ui {
+                column.removeAllViews()
+                result
+                    .onSuccess { providers ->
+                        if (providers.isEmpty()) {
+                            column.addView(TextView(this).apply { text = getString(R.string.provider_status_empty) })
+                        } else {
+                            providers.forEach { column.addView(providerRow(it)) }
+                        }
+                    }.onFailure {
+                        column.addView(
+                            TextView(this).apply {
+                                text = getString(R.string.provider_status_failed)
+                                setTextColor(Color.RED)
+                            },
+                        )
+                    }
+            }
+        }.start()
+    }
+
+    private fun providerRow(status: ProviderStatus): View {
+        val row =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(10), 0, dp(10))
+            }
+        val name =
+            TextView(this).apply {
+                text = status.name
+                textSize = 16f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+        val health = ProviderHealth.from(status.status)
+        val label =
+            when (health) {
+                ProviderHealth.WORKING -> R.string.provider_works
+                ProviderHealth.SLOW -> R.string.provider_slow
+                ProviderHealth.DOWN -> R.string.provider_down
+                ProviderHealth.UNKNOWN -> R.string.provider_unknown_state
+            }
+        val color =
+            when (health) {
+                ProviderHealth.WORKING -> Color.rgb(46, 125, 50)
+                ProviderHealth.SLOW -> Color.rgb(249, 168, 37)
+                ProviderHealth.DOWN -> Color.rgb(198, 40, 40)
+                ProviderHealth.UNKNOWN -> Color.GRAY
+            }
+        val state =
+            TextView(this).apply {
+                text = getString(label)
+                setTextColor(color)
+                gravity = Gravity.END
+                textSize = 14f
+            }
+        row.addView(name)
+        row.addView(state)
+        return row
+    }
+
+    private fun describe(t: Throwable): String = Failures.message(this, t, providerName())
+
+    /** The provider that owns the address on screen, so an error can name it. */
+    private fun providerName(): String {
+        val bound = prefs.provider
+        if (bound.isNotBlank()) return Providers.displayName(bound)
+        return Providers.forAddress(prefs.address)?.displayName ?: Providers.displayName(null)
+    }
 
     private fun randomLocalPart(): String {
         val chars = "abcdefghijklmnopqrstuvwxyz0123456789"

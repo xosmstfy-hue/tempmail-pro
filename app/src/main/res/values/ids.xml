@@ -16,4 +16,5 @@
     <item name="action_delete_account" type="id" />
     <item name="action_about" type="id" />
     <item name="action_welcome" type="id" />
+    <item name="action_provider_status" type="id" />
 </resources>

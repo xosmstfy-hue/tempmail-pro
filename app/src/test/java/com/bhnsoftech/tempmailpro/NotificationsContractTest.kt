@@ -35,16 +35,20 @@ class NotificationsContractTest {
                 "android.permission.INTERNET",
                 "android.permission.ACCESS_NETWORK_STATE",
                 "android.permission.POST_NOTIFICATIONS",
+                "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+                "android.permission.RECEIVE_BOOT_COMPLETED",
+                "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
                 "android.permission.USE_BIOMETRIC",
                 "android.permission.USE_FINGERPRINT",
             ),
             permissions,
         )
-        assertEquals(
-            "nothing installs packages and nothing downloads in the background",
-            0,
-            manifest().getElementsByTagName("service").length,
-        )
+        // The only service is the 24-hour inbox watch; nothing installs packages.
+        val services = manifest().getElementsByTagName("service")
+        assertEquals("exactly one foreground service", 1, services.length)
+        val service = services.item(0) as Element
+        assertEquals("specialUse", service.getAttribute("android:foregroundServiceType"))
         assertEquals("no file provider is needed either", 0, manifest().getElementsByTagName("provider").length)
     }
 

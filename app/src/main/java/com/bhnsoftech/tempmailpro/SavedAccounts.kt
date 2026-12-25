@@ -13,6 +13,8 @@ data class SavedAccount(
     val addedAt: Long,
     val notifiedAt: Long = 0L,
     val dead: Boolean = false,
+    /** The provider that owns this address; a request for it never goes to another one. */
+    val provider: String = "",
 )
 
 /**
@@ -45,7 +47,8 @@ object SavedAccounts {
                     .put("unread", account.unread)
                     .put("addedAt", account.addedAt)
                     .put("notifiedAt", account.notifiedAt)
-                    .put("dead", account.dead),
+                    .put("dead", account.dead)
+                    .put("provider", account.provider),
             )
         }
         return array.toString()
@@ -61,7 +64,12 @@ object SavedAccounts {
         return accounts
             .map {
                 if (it.address == account.address) {
-                    account.copy(unread = if (account.unread >= 0) account.unread else it.unread, addedAt = it.addedAt)
+                    account.copy(
+                        unread = if (account.unread >= 0) account.unread else it.unread,
+                        addedAt = it.addedAt,
+                        // Never drop a known provider when a caller saves the address again without one.
+                        provider = account.provider.ifBlank { it.provider },
+                    )
                 } else {
                     it
                 }
@@ -97,6 +105,12 @@ object SavedAccounts {
         token: String,
     ): List<SavedAccount> = accounts.map { if (it.address == address) it.copy(token = token) else it }
 
+    fun withProvider(
+        accounts: List<SavedAccount>,
+        address: String,
+        provider: String,
+    ): List<SavedAccount> = accounts.map { if (it.address == address) it.copy(provider = provider) else it }
+
     fun find(
         accounts: List<SavedAccount>,
         address: String?,
@@ -115,5 +129,6 @@ object SavedAccounts {
             addedAt = json.optLong("addedAt", 0L),
             notifiedAt = json.optLong("notifiedAt", 0L),
             dead = json.optBoolean("dead", false),
+            provider = json.optString("provider"),
         )
 }

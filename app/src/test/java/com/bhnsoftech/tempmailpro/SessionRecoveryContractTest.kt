@@ -16,7 +16,7 @@ class SessionRecoveryContractTest {
     fun aDeadSessionIsCaughtBeforeTheErrorScreen() {
         assertTrue(main.contains("SessionRecovery.isDeadSession(t)"))
         val recovery = main.indexOf("recoverDeadAddress()")
-        val error = main.indexOf("else showError(describe(t))")
+        val error = main.indexOf("showError(describe(t))")
         assertTrue("recovery must be reached from the catch", recovery in 0 until error)
     }
 

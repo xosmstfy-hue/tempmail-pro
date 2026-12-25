@@ -23,6 +23,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import com.bhnsoftech.tempmailpro.provider.Providers
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -215,6 +216,12 @@ class MessageActivity : AppCompatActivity() {
      * A failed read keeps the screen instead of dropping a disappearing snackbar: the reason stays visible and the
      * button either retries or, when the message itself is gone, goes back to the inbox.
      */
+    private fun providerName(): String {
+        val bound = prefs.provider
+        if (bound.isNotBlank()) return Providers.displayName(bound)
+        return Providers.forAddress(prefs.address)?.displayName ?: Providers.displayName(null)
+    }
+
     private fun showFailure(t: Throwable) {
         progress.visibility = View.GONE
         val kind = Failures.kind(t)
@@ -224,13 +231,7 @@ class MessageActivity : AppCompatActivity() {
         }
         content.visibility = View.GONE
         errorView.visibility = View.VISIBLE
-        errorText.text =
-            when (kind) {
-                FailureKind.GONE -> getString(R.string.error_message_gone)
-                FailureKind.THROTTLED -> getString(R.string.error_rate_limited_seconds, RateLimit.seconds(t))
-                FailureKind.OFFLINE -> getString(R.string.error_network)
-                else -> t.message?.takeIf { it.isNotBlank() } ?: getString(R.string.error_generic)
-            }
+        errorText.text = Failures.message(this, t, providerName())
         retryButton.setText(Failures.actionRes(kind))
         retryButton.setOnClickListener {
             if (kind == FailureKind.GONE) finish() else retry()
